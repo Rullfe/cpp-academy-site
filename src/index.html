@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>C++ 学习站</title>
+  <meta name="description" content="带账号体系与 TOTP 两步验证的 C++ 系统课程：12 章互动教程、可编译示例、自测与跨设备进度同步。" />
+  <meta name="theme-color" content="#0e7ec4" />
+  <meta name="color-scheme" content="light dark" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="readbar" id="readbar"></div>
+
+  <header class="topbar">
+    <button class="icon-btn" id="menuBtn" aria-label="打开目录">☰</button>
+    <a class="brand" href="/">
+      <span class="logo">C++</span>
+      <span class="txt"><b id="brandTitle">C++ 学习站</b><small id="brandSub">从编译到现代 C++</small></span>
+    </a>
+    <span class="spacer"></span>
+    <button class="icon-btn search-toggle" id="searchToggle" aria-label="搜索章节">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6.6"/><path d="M16.2 16.2L21 21"/></svg>
+    </button>
+    <div class="search">
+      <span class="ico"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.6"/><path d="M16.2 16.2L21 21"/></svg></span>
+      <input id="search" type="search" placeholder="搜索章节或关键词（按 / 聚焦）" autocomplete="off" aria-label="搜索" />
+      <div class="results" id="results" hidden></div>
+    </div>
+    <div id="userBox"></div>
+    <button class="icon-btn" id="themeBtn" aria-label="切换主题" title="切换深色 / 浅色"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.3A8.6 8.6 0 1 1 9.7 3.5a7 7 0 0 0 10.8 10.8z"/></svg></button>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="main">
+      <div id="view" class="wide"><div class="skeleton"></div></div>
+      <div id="tocHost"></div>
+    </main>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+  <noscript><p style="padding:24px">本站需要启用 JavaScript。</p></noscript>
+</body>
+</html>

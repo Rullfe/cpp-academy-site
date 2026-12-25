@@ -1,0 +1,10 @@
+name = "cpp-academy-site"
+pages_build_output_dir = "./dist"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+# 生产环境把 KV 绑定到 Pages 项目（控制台 Settings → Bindings，
+# 或部署后用 API 写入 deployment_configs）。本地开发用下面这份：
+[[kv_namespaces]]
+binding = "USERS"
+id = "55e26f65e83a4954b13005225e26676f"
