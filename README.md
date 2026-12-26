@@ -85,7 +85,7 @@ curl -X PATCH "https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/pages/
 | POST | `/api/auth/resume` | 未绑定完的账号继续绑定 |
 | GET  | `/api/auth/me` | 当前登录用户 |
 | POST | `/api/auth/logout` | 退出登录 |
-| GET/PUT | `/api/progress` | 读取 / 保存学习进度 |
+| GET/PUT | `/api/progress` | 读取 / 保存学习进度（含 `sub` 提交状态与 `wrong` 错题本） |
 
 ## 安全说明
 

@@ -16,7 +16,7 @@
     del(k) { try { localStorage.removeItem(k); } catch {} }
   };
 
-  const state = { course: null, user: null, progress: { done: {}, quiz: {} }, theme: 'light' };
+  const state = { course: null, user: null, progress: { done: {}, quiz: {}, sub: {}, wrong: {} }, theme: 'light' };
   const PKEY = () => 'acad.progress.' + (state.course?.id || 'x');
   const TKEY = 'acad.theme';
 
@@ -72,8 +72,8 @@
 
   /* ---------------- 进度 ---------------- */
   function loadLocalProgress() {
-    const p = store.get(PKEY(), { done: {}, quiz: {} });
-    state.progress = { done: p.done || {}, quiz: p.quiz || {} };
+    const p = store.get(PKEY(), {});
+    state.progress = { done: p.done || {}, quiz: p.quiz || {}, sub: p.sub || {}, wrong: p.wrong || {} };
   }
   function saveProgress() {
     store.set(PKEY(), state.progress);
@@ -93,7 +93,14 @@
       const x = a?.quiz?.[k] || [], y = b?.quiz?.[k] || [];
       quiz[k] = (y.filter((v) => v != null).length >= x.filter((v) => v != null).length ? y : x);
     }
-    return { done, quiz };
+    const sub = {};
+    const skeys = new Set([...Object.keys(a?.sub || {}), ...Object.keys(b?.sub || {})]);
+    for (const k of skeys) {
+      const x = a?.sub?.[k] || [], y = b?.sub?.[k] || [];
+      const tx = x.filter(Boolean).length, ty = y.filter(Boolean).length;
+      sub[k] = ty >= tx ? y : x;
+    }
+    return { done, quiz, sub, wrong: { ...(a?.wrong || {}), ...(b?.wrong || {}) } };
   }
   async function syncProgressFromServer() {
     if (!state.user) return;
@@ -168,24 +175,56 @@
     }
   }
 
-  function renderQuiz(b, cid) {
-    const saved = state.progress.quiz?.[cid] || [];
-    const answered = saved.filter((v) => v != null).length;
-    return `<div class="quiz" data-quiz="${esc(cid)}">
-      <div class="quiz-head"><b>🧠 本章自测</b><span class="cnt">${answered}/${b.questions.length} 已作答</span></div>
+  const wrongKey = (cid, qi) => cid + '#' + qi;
+  const wrongList = () => Object.entries(state.progress.wrong || {});
+
+  function quizHTML(b, cid) {
+    const picked = state.progress.quiz?.[cid] || [];
+    const sub = state.progress.sub?.[cid] || [];
+    const n = b.questions.length;
+    const submitted = b.questions.filter((_, i) => sub[i]).length;
+    const ready = b.questions.some((_, i) => picked[i] != null && !sub[i]);
+    const pct = n ? Math.round((submitted / n) * 100) : 0;
+    const doneAll = n > 0 && submitted === n;
+    return `<div class="quiz-head">
+        <span class="qh-badge">🧠</span>
+        <div class="qh-title">
+          <b>本章自测</b>
+          <small>${doneAll ? '全部题目已提交，答案已锁定' : '先选答案，提交后才显示对错'}</small>
+        </div>
+        <div class="qh-right">
+          <span class="qh-meter" aria-hidden="true"><i style="width:${pct}%"></i></span>
+          <span class="qh-count">${submitted}<i>/${n}</i></span>
+          <button class="btn sm primary" type="button" data-submit-all ${ready ? '' : 'disabled'}>提交全部</button>
+        </div>
+      </div>
       ${b.questions.map((q, qi) => {
-        const picked = saved[qi];
-        return `<div class="q" data-q="${qi}">
-          <div class="qt">${qi + 1}. ${esc(q.q)}</div>
-          ${q.options.map((o, oi) => {
-            let cls = '';
-            if (picked != null) cls = oi === q.answer ? 'right' : (oi === picked ? 'wrong' : '');
-            return `<button class="opt ${cls}" data-opt="${oi}" type="button"><span class="k">${'ABCD'[oi]}</span><span class="v">${inline(o)}</span></button>`;
-          }).join('')}
-          <div class="explain ${picked != null ? 'show' : ''}"><b>解析：</b>${inline(q.explain || '')}</div>
+        const p = picked[qi];
+        const locked = !!sub[qi];
+        const ok = locked && p === q.answer;
+        const opts = q.options.map((o, oi) => {
+          let cls = '';
+          let mark = '';
+          if (locked) {
+            if (oi === q.answer) { cls = 'right'; mark = '<span class="mk ok" data-g="✓">正确答案</span>'; }
+            else if (oi === p) { cls = 'wrong'; mark = '<span class="mk bad" data-g="✕">你的选择</span>'; }
+          } else if (oi === p) cls = 'picked';
+          return `<button class="opt ${cls}" data-opt="${oi}" type="button" ${locked ? 'disabled aria-disabled="true"' : ''}><span class="k">${'ABCD'[oi]}</span><span class="v">${inline(o)}</span>${mark}</button>`;
+        }).join('');
+        const foot = locked
+          ? `<div class="q-foot"><span class="verdict ${ok ? 'ok' : 'bad'}">${ok ? '✓ 回答正确' : '✕ 回答错误，已存入错题本'}</span><span class="lock-pill">🔒 已锁定</span></div>`
+          : `<div class="q-foot"><button class="btn sm primary" type="button" data-submit="${qi}" ${p == null ? 'disabled' : ''}>提交本题</button><span class="lock-note-inline">${p == null ? '先选择一个选项，提交后才会显示对错' : '确认后再提交，提交后不可更改'}</span></div>`;
+        return `<div class="q ${locked ? 'locked ' + (ok ? 'is-ok' : 'is-bad') : ''}" data-q="${qi}">
+          <div class="qt"><span class="qno">${String(qi + 1).padStart(2, '0')}</span><span class="qtext">${esc(q.q)}</span></div>
+          <div class="opts">${opts}</div>
+          ${foot}
+          <div class="explain ${locked ? 'show' : ''}"><b>解析</b><span>${inline(q.explain || '')}</span></div>
         </div>`;
-      }).join('')}
-    </div>`;
+      }).join('')}`;
+  }
+
+  function renderQuiz(b, cid) {
+    return `<div class="quiz" data-quiz="${esc(cid)}">${quizHTML(b, cid)}</div>`;
   }
 
   /* ---------------- 首页 ---------------- */
@@ -217,6 +256,10 @@
         <div class="stat"><b>${pct}%</b><span>学习进度</span></div>
       </div>
       <div class="bar" style="margin-top:14px"><i style="width:${pct}%"></i></div>
+      <div class="btn-row" style="margin-top:18px">
+        <a class="btn primary" href="/chapters">继续学习</a>
+        <a class="btn ${wrongN ? '' : 'ghost'}" href="/wrong">错题本${wrongN ? ` · ${wrongN} 道` : '（暂无）'}</a>
+      </div>
       ${state.user
         ? ''
         : `<div class="lock-note" style="margin-top:18px">
@@ -543,7 +586,8 @@
     const done = doneCount();
     const pct = Math.round((done / list.length) * 100);
     const totalQuiz = list.reduce((a, c) => a + (c.blocks || []).filter((b) => b.type === 'quiz').reduce((x, b) => x + b.questions.length, 0), 0);
-    const answered = Object.values(state.progress.quiz || {}).reduce((a, arr) => a + (arr || []).filter((v) => v != null).length, 0);
+    const submitted = Object.values(state.progress.sub || {}).reduce((a, arr) => a + (arr || []).filter(Boolean).length, 0);
+    const wrongN = wrongList().length;
 
     return `<div class="crumb">账号</div>
       <h1 class="chapter-title">我的学习</h1>
@@ -558,10 +602,14 @@
       <div class="kv">
         <div><b>${pct}%</b><span>课程完成度</span></div>
         <div><b>${done}/${list.length}</b><span>已完成章节</span></div>
-        <div><b>${answered}/${totalQuiz}</b><span>自测题已作答</span></div>
+        <div><b>${submitted}/${totalQuiz}</b><span>自测题已提交</span></div>
         <div><b>${u.sessionExpiresIn ? Math.max(1, Math.floor(u.sessionExpiresIn / 86400)) + ' 天' : '7 天'}</b><span>登录保持</span></div>
       </div>
       <div class="bar" style="margin-top:14px"><i style="width:${pct}%"></i></div>
+      <div class="btn-row" style="margin-top:18px">
+        <a class="btn primary" href="/chapters">继续学习</a>
+        <a class="btn ${wrongN ? '' : 'ghost'}" href="/wrong">错题本${wrongN ? ` · ${wrongN} 道` : '（暂无）'}</a>
+      </div>
 
       <section class="section">
         <div class="section-head"><h2>章节进度</h2><span>点击继续学习</span></div>
@@ -579,11 +627,90 @@
         <div class="section-head"><h2>账号安全</h2><span>基于 TOTP</span></div>
         <div class="row-list">
           <div class="row"><span class="t">两步验证（TOTP）</span><span class="pill ok">已绑定</span></div>
-          <div class="row"><span class="t">密码存储</span><span class="s" style="font-size:12px;color:var(--muted)">PBKDF2-SHA256 · 150,000 次迭代 · 随机盐</span></div>
+          <div class="row"><span class="t">密码存储</span><span class="s" style="font-size:12px;color:var(--muted)">PBKDF2-SHA256 · 加盐哈希 · 只存哈希</span></div>
           <div class="row"><span class="t">会话</span><span class="s" style="font-size:12px;color:var(--muted)">HttpOnly Cookie · 7 天</span></div>
           <div class="row"><span class="t">清除本机缓存进度</span><button class="btn sm" type="button" id="clearLocal">清除</button></div>
         </div>
       </section>`;
+  }
+
+  /* ---------------- 错题本 ---------------- */
+  function wrongEntries() {
+    const out = [];
+    wrongList().forEach(([key, v]) => {
+      const [cid, qs] = key.split('#');
+      const qi = Number(qs);
+      const chapter = state.course.chapters.find((c) => c.id === cid);
+      if (!chapter) return;
+      const block = (chapter.blocks || []).find((b) => b.type === 'quiz');
+      const q = block?.questions?.[qi];
+      if (!q) return;
+      out.push({ key, cid, qi, chapter, q, picked: v.p, at: v.at });
+    });
+    const order = new Map(state.course.chapters.map((c, i) => [c.id, i]));
+    return out.sort((x, y) => (order.get(x.cid) - order.get(y.cid)) || (x.qi - y.qi));
+  }
+
+  function viewWrong() {
+    const items = wrongEntries();
+    const groups = {};
+    items.forEach((it) => { (groups[it.chapter.id] ||= { chapter: it.chapter, items: [] }).items.push(it); });
+    const chapterCount = Object.keys(groups).length;
+    const lastAt = items.map((it) => it.at).filter(Boolean).sort().pop();
+    const lastLabel = lastAt ? new Date(lastAt).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }) : '—';
+    const LETTER = 'ABCD';
+
+    const stats = `<div class="wrong-stats">
+        <div class="ws"><b>${items.length}</b><span>错题总数</span></div>
+        <div class="ws"><b>${chapterCount}</b><span>涉及章节</span></div>
+        <div class="ws"><b>${lastLabel}</b><span>最近收录</span></div>
+      </div>`;
+
+    const body = items.length
+      ? Object.values(groups).map(({ chapter, items: list }) => `
+          <section class="section">
+            <div class="section-head"><h2>${esc(chapter.title)}</h2><span class="count-pill">${list.length} 道</span></div>
+            <div class="wrong-grid">
+              ${list.map((it) => {
+                const pText = it.q.options[it.picked] ?? '—';
+                const aText = it.q.options[it.q.answer] ?? '—';
+                const at = it.at ? new Date(it.at).toLocaleDateString('zh-CN') : '';
+                return `<article class="wrong-card" data-wrong="${esc(it.key)}">
+                  <div class="wc-top">
+                    <span class="tag-bad">错题</span>
+                    <span class="wc-no">第 ${it.qi + 1} 题</span>
+                    ${at ? `<span class="wc-date">${at}</span>` : ''}
+                  </div>
+                  <div class="wrong-q">${esc(it.q.q)}</div>
+                  <div class="wrong-opts">
+                    <div class="wo bad"><span class="k">你选</span><span class="v"><i>${LETTER[it.picked] || '?'}</i>${esc(pText)}</span></div>
+                    <div class="wo ok"><span class="k">正确</span><span class="v"><i>${LETTER[it.q.answer] || '?'}</i>${esc(aText)}</span></div>
+                  </div>
+                  ${it.q.explain ? `<details class="wc-explain"><summary>看解析</summary><div class="explain show"><b>解析</b><span>${inline(it.q.explain)}</span></div></details>` : ''}
+                  <div class="wc-foot">
+                    <a class="btn sm" href="/ch/${it.cid}">回到本章</a>
+                    <button class="btn sm ghost" type="button" data-drop="${esc(it.key)}">移出错题本</button>
+                  </div>
+                </article>`;
+              }).join('')}
+            </div>
+          </section>`).join('')
+      : `<div class="empty-state">
+          <div class="emoji">🎉</div>
+          <h3>错题本是空的</h3>
+          <p>提交自测后，答错的题会自动收集到这里；答对的题不会进来。</p>
+          <div class="btn-row" style="justify-content:center"><a class="btn primary" href="/chapters">去做自测 →</a></div>
+        </div>`;
+
+    return `<div class="crumb">账号</div>
+      <h1 class="chapter-title">错题本</h1>
+      <p class="lead" style="margin:0 0 20px;color:var(--text-soft)">提交答案后自动收录，答对不会再加入；每题都保留你的选择、正确答案与解析。</p>
+      ${stats}
+      <div class="btn-row" style="margin:22px 0 26px">
+        <a class="btn" href="/me">返回我的学习</a>
+        ${items.length ? `<button class="btn ghost" type="button" id="clearWrong">清空错题本</button>` : ''}
+      </div>
+      ${body}`;
   }
 
   /* ---------------- 顶栏 ---------------- */
@@ -617,6 +744,7 @@
       </div>`).join('')}
       <div class="side-group"><h4>账号</h4>
         <a class="side-link ${active === 'me' ? 'active' : ''}" href="/me"><span class="n">☺</span><span class="t">${state.user ? '我的学习' : '登录 / 注册'}</span></a>
+        <a class="side-link ${active === 'wrong' ? 'active' : ''}" href="/wrong"><span class="n">✗</span><span class="t">错题本${wrongList().length ? ' · ' + wrongList().length : ''}</span></a>
         <a class="side-link" href="/api/health" target="_blank" rel="noopener"><span class="n">⚡</span><span class="t">边缘 API 状态</span></a>
       </div>`;
   }
@@ -687,41 +815,85 @@
         }).catch(() => toast('复制失败，请手动选择'));
       };
     });
-    // 测验
+    // 测验：选择不判对错，提交后判分并锁定，错题自动进入错题本
     $$('.quiz').forEach((quiz) => {
       const cid = quiz.dataset.quiz;
-      quiz.onclick = (e) => {
-        const btn = e.target.closest('[data-opt]');
-        if (!btn) return;
-        const qEl = btn.closest('.q');
-        const qi = +qEl.dataset.q;
-        const picked = +btn.dataset.opt;
-        const chapter = state.course.chapters.find((c) => c.id === cid);
-        const block = (chapter.blocks || []).find((b) => b.type === 'quiz');
-        const ans = block.questions[qi].answer;
-        state.progress.quiz = state.progress.quiz || {};
-        const arr = state.progress.quiz[cid] || new Array(block.questions.length).fill(null);
-        arr[qi] = picked;
-        state.progress.quiz[cid] = arr;
-        $$('.opt', qEl).forEach((o) => {
-          o.classList.remove('right', 'wrong');
-          const oi = +o.dataset.opt;
-          if (oi === ans) o.classList.add('right');
-          if (oi === picked && picked !== ans) o.classList.add('wrong');
-        });
-        $('.explain', qEl).classList.add('show');
-        const cnt = $('.quiz-head .cnt', quiz);
-        if (cnt) cnt.textContent = `${arr.filter((v) => v != null).length}/${block.questions.length} 已作答`;
+      const chapter = state.course.chapters.find((c) => c.id === cid);
+      const block = (chapter?.blocks || []).find((b) => b.type === 'quiz');
+      if (!block) return;
+      const questions = block.questions;
+      const refresh = () => { quiz.innerHTML = quizHTML(block, cid); };
+
+      const submitOne = (qi) => {
+        const picked = (state.progress.quiz?.[cid] || [])[qi];
+        if (picked == null) return false;
+        state.progress.sub = state.progress.sub || {};
+        const sub = state.progress.sub[cid] || new Array(questions.length).fill(false);
+        if (sub[qi]) return false;
+        sub[qi] = true;
+        state.progress.sub[cid] = sub;
+        if (picked !== questions[qi].answer) {
+          state.progress.wrong = state.progress.wrong || {};
+          state.progress.wrong[wrongKey(cid, qi)] = { p: picked, a: questions[qi].answer, at: new Date().toISOString() };
+        }
+        return true;
+      };
+
+      const afterSubmit = (count) => {
         saveProgress();
-        if (arr.every((v) => v != null)) {
-          if (state.user && !isDone(cid)) {
+        refresh();
+        renderSidebar(cid);
+        const sub = state.progress.sub[cid] || [];
+        if (sub.filter(Boolean).length === questions.length && !isDone(cid)) {
+          if (state.user) {
             state.progress.done[cid] = true;
             saveProgress();
             renderSidebar(cid);
-            toast('全部题目完成，已记为完成本章');
-          } else if (!state.user) {
+            toast('全部题目已提交，已记为完成本章');
+          } else {
             toast('答题记录已保存到本机，登录后可同步');
           }
+        } else if (count) {
+          toast(count > 1 ? `已提交 ${count} 道题` : '已提交，对错与解析见下方');
+        }
+      };
+
+      quiz.onclick = (e) => {
+        const allBtn = e.target.closest('[data-submit-all]');
+        const oneBtn = e.target.closest('[data-submit]');
+        const optBtn = e.target.closest('[data-opt]');
+
+        if (allBtn) {
+          const picked = state.progress.quiz?.[cid] || [];
+          const sub = state.progress.sub?.[cid] || [];
+          const pending = questions.map((_, i) => i).filter((i) => picked[i] != null && !sub[i]);
+          const unselected = questions.map((_, i) => i).filter((i) => picked[i] == null);
+          if (unselected.length) return toast(`还有 ${unselected.length} 道题没选，先选完再一起提交`);
+          let n = 0;
+          pending.forEach((i) => { if (submitOne(i)) n += 1; });
+          if (n) afterSubmit(n);
+          return;
+        }
+
+        if (oneBtn) {
+          const qi = +oneBtn.dataset.submit;
+          if (submitOne(qi)) afterSubmit(1);
+          return;
+        }
+
+        if (optBtn) {
+          const qEl = optBtn.closest('.q');
+          const qi = +qEl.dataset.q;
+          if ((state.progress.sub?.[cid] || [])[qi]) { toast('本题已提交，答案不可更改'); return; }
+          const picked = +optBtn.dataset.opt;
+          state.progress.quiz = state.progress.quiz || {};
+          const arr = state.progress.quiz[cid] || new Array(questions.length).fill(null);
+          arr[qi] = picked;
+          state.progress.quiz[cid] = arr;
+          saveProgress();
+          refresh();
+          const btn = $(`[data-submit="${qi}"]`, quiz);
+          if (btn) btn.disabled = false;
         }
       };
     });
@@ -767,6 +939,25 @@
         }
       });
     });
+    // 错题本：移除 / 清空
+    $$('[data-drop]').forEach((btn) => {
+      btn.onclick = () => {
+        const key = btn.dataset.drop;
+        if (state.progress.wrong) delete state.progress.wrong[key];
+        saveProgress();
+        renderSidebar('wrong');
+        render();
+        toast('已从错题本移除');
+      };
+    });
+    const cw = $('#clearWrong');
+    if (cw) cw.onclick = () => {
+      state.progress.wrong = {};
+      saveProgress();
+      renderSidebar('wrong');
+      render();
+      toast('错题本已清空');
+    };
     // 我的学习
     const lb = $('#logoutBtn');
     if (lb) lb.onclick = async () => {
@@ -779,13 +970,16 @@
     const cl = $('#clearLocal');
     if (cl) cl.onclick = () => {
       store.del(PKEY());
-      state.progress = { done: {}, quiz: {} };
+      state.progress = { done: {}, quiz: {}, sub: {}, wrong: {} };
       render();
       toast('本机缓存已清除（账号内进度未受影响）');
     };
     // 顶栏 & 侧栏
     renderTopbar();
-    const active = route.view === 'chapter' ? route.id : route.view === 'me' ? 'me' : route.view === 'chapters' ? 'chapters' : 'home';
+    const active = route.view === 'chapter' ? route.id
+      : route.view === 'me' ? 'me'
+      : route.view === 'wrong' ? 'wrong'
+      : route.view === 'chapters' ? 'chapters' : 'home';
     renderSidebar(active);
 
     // 页脚边缘信息
@@ -828,6 +1022,7 @@
     if (p.startsWith('/ch/')) return { view: 'chapter', id: decodeURIComponent(p.slice(4)) };
     if (p === '/login') return { view: 'login' };
     if (p === '/me') return { view: 'me' };
+    if (p === '/wrong') return { view: 'wrong' };
     return { view: 'notfound' };
   }
 
@@ -856,6 +1051,10 @@
       host.className = 'wide';
       host.innerHTML = viewMe();
       document.title = '我的学习 · ' + state.course.title;
+    } else if (route.view === 'wrong') {
+      host.className = 'wide';
+      host.innerHTML = viewWrong();
+      document.title = '错题本 · ' + state.course.title;
     } else if (route.view === 'notfound') {
       host.className = 'article';
       host.innerHTML = `<h1 class="chapter-title">页面不存在</h1><p style="color:var(--muted)">返回<a href="/">首页</a>继续学习。</p>`;

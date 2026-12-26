@@ -309,7 +309,7 @@ async function handleProgress(request, env, path) {
 
   if (request.method === 'GET') {
     const raw = await env.USERS.get(progKey(u.username));
-    let progress = { done: {}, quiz: {} };
+    let progress = { done: {}, quiz: {}, sub: {}, wrong: {} };
     if (raw) { try { progress = JSON.parse(raw); } catch {} }
     return json({ ok: true, progress });
   }
@@ -328,7 +328,23 @@ async function handleProgress(request, env, path) {
       if (!Array.isArray(arr) || arr.length > 20) continue;
       quiz[k] = arr.map((v) => (Number.isInteger(v) && v >= 0 && v < 10 ? v : null));
     }
-    const payload = JSON.stringify({ done, quiz });
+    // 每题是否已提交（提交后锁定，不可改答）
+    const sub = {};
+    for (const k of Object.keys(p.sub || {}).slice(0, 200)) {
+      const arr = p.sub[k];
+      if (!Array.isArray(arr) || arr.length > 20) continue;
+      sub[k] = arr.map((v) => v === true);
+    }
+    // 错题本：cid#qi -> { p: 所选, a: 正确答案, at }
+    const wrong = {};
+    for (const k of Object.keys(p.wrong || {}).slice(0, 400)) {
+      if (!/^[A-Za-z0-9_-]{1,48}#\d{1,2}$/.test(k)) continue;
+      const v = p.wrong[k] || {};
+      if (!Number.isInteger(v.p) || !Number.isInteger(v.a)) continue;
+      if (v.p < 0 || v.p > 9 || v.a < 0 || v.a > 9) continue;
+      wrong[k] = { p: v.p, a: v.a, at: typeof v.at === 'string' ? v.at.slice(0, 32) : '' };
+    }
+    const payload = JSON.stringify({ done, quiz, sub, wrong });
     if (payload.length > 64 * 1024) return fail('too_large', '进度数据过大', 413);
     await env.USERS.put(progKey(u.username), payload);
     return json({ ok: true, savedAt: new Date().toISOString() });
